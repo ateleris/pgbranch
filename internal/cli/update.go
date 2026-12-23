@@ -16,6 +16,7 @@ Without arguments, updates the current branch.
 With a name argument, updates the specified branch.
 
 This is useful when you want to actualize a snapshot without switching branches.
+To update pgbranch itself, use 'pgbranch self-update'.
 
 Examples:
   pgbranch update           # Update current branch

@@ -77,6 +77,7 @@ These use the primary database only.
 | `pgbranch migrate -c <file>` | Copy a database to another server. See [Continuous migration](migrate.md). |
 | `pgbranch completion <shell>` | Print a completion script for bash, zsh, fish or PowerShell. |
 | `pgbranch version` | Print the version. |
+| `pgbranch self-update` | Update pgbranch itself to the latest release. `--check` only shows whether there is one. |
 
 ### Init options
 
