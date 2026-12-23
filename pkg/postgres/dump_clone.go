@@ -112,7 +112,7 @@ func (c *Client) cloneDump(ctx context.Context, src, dst string) error {
 		// when the restore otherwise succeeded, since leaving that GUC set
 		// must not be silently reported as a good clone; if the restore
 		// itself already failed, that is the more useful error to return.
-		if postErr := c.execOnDB(ctx, dst, "SELECT timescaledb_post_restore()"); postErr != nil && restoreErr == nil {
+		if postErr := c.execOnDB(context.WithoutCancel(ctx), dst, "SELECT timescaledb_post_restore()"); postErr != nil && restoreErr == nil {
 			restoreErr = fmt.Errorf("failed to run timescaledb_post_restore: %w", postErr)
 		}
 	}

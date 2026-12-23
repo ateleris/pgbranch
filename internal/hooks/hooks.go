@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/le-vlad/pgbranch/internal/gitx"
+	"github.com/ateleris/pgbranch/internal/gitx"
 )
 
 // GuardLine is the shell snippet that invokes pgbranch when it is

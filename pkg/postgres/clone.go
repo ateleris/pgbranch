@@ -3,12 +3,17 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 // CloneDatabase copies src into dst using the given strategy (StrategyAuto is
 // resolved against src). dst must not already exist. If cloning fails, dst is
 // dropped so no partial database is left behind.
-func (c *Client) CloneDatabase(ctx context.Context, src, dst string, s Strategy) error {
+func (c *Client) CloneDatabase(ctx context.Context, src, dst string, s Strategy) (err error) {
+	defer func(start time.Time) {
+		c.logOp("clone database", start, err, "from", src, "to", dst, "strategy", s)
+	}(time.Now())
+
 	if err := checkIdentifierLen(src); err != nil {
 		return fmt.Errorf("failed to clone database: %w", err)
 	}
@@ -21,7 +26,7 @@ func (c *Client) CloneDatabase(ctx context.Context, src, dst string, s Strategy)
 		return fmt.Errorf("failed to clone database: %w", err)
 	}
 	if exists {
-		return fmt.Errorf("failed to clone database: destination %q already exists", dst)
+		return fmt.Errorf("failed to clone database: %w: %q", ErrDatabaseExists, dst)
 	}
 
 	resolved, err := c.ResolveStrategy(ctx, src, s)
@@ -39,7 +44,7 @@ func (c *Client) CloneDatabase(ctx context.Context, src, dst string, s Strategy)
 	}
 
 	if err != nil {
-		_ = c.DropDatabaseByName(ctx, dst)
+		c.DiscardDatabase(ctx, dst)
 		return fmt.Errorf("failed to clone database %s into %s: %w", src, dst, err)
 	}
 	return nil

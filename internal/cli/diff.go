@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/spf13/cobra"
 
-	"github.com/le-vlad/pgbranch/pkg/core"
-	"github.com/le-vlad/pgbranch/pkg/schema"
+	"github.com/ateleris/pgbranch/pkg/core"
+	"github.com/ateleris/pgbranch/pkg/schema"
 )
 
 func newDiffCmd() *cobra.Command {
@@ -45,7 +45,7 @@ Examples:
 				return err
 			}
 
-			ctx := context.Background()
+			ctx := cmd.Context()
 
 			var fromDB, toDB string
 			var fromName, toName string

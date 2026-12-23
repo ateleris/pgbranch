@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/le-vlad/pgbranch/pkg/config"
-	"github.com/le-vlad/pgbranch/pkg/core"
+	"github.com/ateleris/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/core"
 )
 
 // Initializing a workspace from an application, without touching the process

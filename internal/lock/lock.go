@@ -1,6 +1,6 @@
 // Package lock provides a simple, cross-platform advisory lock file used to
 // serialize pgbranch's mutating operations (checkout, branch, delete,
-// prune, reset, sync) against concurrent invocations -- e.g. two shells
+// prune, reset, sync, ...) against concurrent invocations -- e.g. two shells
 // running `pgbranch sync` at once, or an editor's git hook firing while a
 // manual command is still running -- which would otherwise race on the
 // same working databases and snapshots.

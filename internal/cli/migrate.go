@@ -9,7 +9,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/le-vlad/pgbranch/pkg/migrate"
+	"github.com/ateleris/pgbranch/pkg/migrate"
 )
 
 func newMigrateCmd() *cobra.Command {

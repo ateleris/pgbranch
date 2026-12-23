@@ -74,7 +74,7 @@ func (c *Client) PrepareReplace(ctx context.Context, src, target string, s Strat
 	}
 
 	if err := c.CloneDatabase(ctx, src, scratch, s); err != nil {
-		_ = c.DropDatabaseByName(ctx, scratch)
+		c.DiscardDatabase(ctx, scratch)
 		return nil, fmt.Errorf("failed to clone %s: %w", src, err)
 	}
 
@@ -85,13 +85,18 @@ func (c *Client) PrepareReplace(ctx context.Context, src, target string, s Strat
 // database into its place. After Commit is called, whether it succeeds or
 // fails, p must not be used again.
 //
+// Commit ignores cancellation of ctx: stopping between the drop and the
+// rename would leave no target database at all.
+//
 // A failure here (as opposed to during Prepare) means target has already
 // been dropped and the swap did not complete, so the caller must treat its
 // state as inconsistent rather than assuming target still holds its
 // previous data.
 func (p *PreparedReplace) Commit(ctx context.Context) error {
+	ctx = context.WithoutCancel(ctx)
+
 	if err := p.client.DropDatabaseByName(ctx, p.target); err != nil {
-		_ = p.client.DropDatabaseByName(ctx, p.scratch)
+		p.client.DiscardDatabase(ctx, p.scratch)
 		return fmt.Errorf("failed to drop target database %s: %w", p.target, err)
 	}
 
@@ -112,7 +117,7 @@ func (p *PreparedReplace) Commit(ctx context.Context) error {
 // Abort discards the prepared scratch database without touching target.
 // Safe to call even if the scratch database no longer exists.
 func (p *PreparedReplace) Abort(ctx context.Context) {
-	_ = p.client.DropDatabaseByName(ctx, p.scratch)
+	p.client.DiscardDatabase(ctx, p.scratch)
 }
 
 func isDuplicateDatabase(err error) bool {
@@ -130,6 +135,10 @@ func isDuplicateDatabase(err error) bool {
 func (c *Client) ReplaceDatabase(ctx context.Context, src, target string, s Strategy) error {
 	p, err := c.PrepareReplace(ctx, src, target, s)
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		p.Abort(ctx)
 		return err
 	}
 	return p.Commit(ctx)

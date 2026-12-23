@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/le-vlad/pgbranch/pkg/migrate"
+	"github.com/ateleris/pgbranch/pkg/migrate"
 )
 
 // The TUI consumes the library's typed events directly as bubbletea messages.

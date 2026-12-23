@@ -6,8 +6,8 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
-	"github.com/le-vlad/pgbranch/internal/gitx"
-	"github.com/le-vlad/pgbranch/pkg/postgres"
+	"github.com/ateleris/pgbranch/internal/gitx"
+	"github.com/ateleris/pgbranch/pkg/postgres"
 )
 
 var statusCmd = &cobra.Command{
@@ -54,6 +54,8 @@ func runStatus(cmd *cobra.Command, args []string) error {
 			}
 		}
 	}
+
+	fmt.Printf("Log file:   %s\n", logPath(brancher.Config.Root))
 
 	fmt.Println()
 	fmt.Println("Databases:")

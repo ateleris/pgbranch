@@ -1,10 +1,7 @@
 package cli
 
 import (
-	"bufio"
 	"fmt"
-	"os"
-	"strings"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -45,25 +42,26 @@ func runReset(cmd *cobra.Command, args []string) error {
 		from = brancher.Config.BaselineBranchOrDefault()
 	}
 
+	current := brancher.CurrentBranch()
+
 	if !resetConfirm {
 		red := color.New(color.FgRed, color.Bold).SprintFunc()
 		fmt.Printf("%s This will discard all current changes and reset the working database(s) to '%s'.\n", red("!"), from)
-		fmt.Print("Continue? [y/N]: ")
-
-		reader := bufio.NewReader(os.Stdin)
-		response, _ := reader.ReadString('\n')
-		response = strings.TrimSpace(strings.ToLower(response))
-		if response != "y" && response != "yes" {
+		if !confirm(cmd.Context(), "Continue?") {
 			fmt.Println("Aborted.")
 			return nil
 		}
 	}
 
-	l, err := acquireLock()
+	brancher, release, err := openLocked(cmd, args)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = l.Release() }()
+	defer release()
+
+	if now := brancher.CurrentBranch(); now != current {
+		return fmt.Errorf("the current branch changed from '%s' to '%s' in the meantime; nothing was reset", current, now)
+	}
 
 	if err := brancher.Reset(cmd.Context(), resetFrom); err != nil {
 		return err

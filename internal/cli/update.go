@@ -25,10 +25,11 @@ Examples:
 }
 
 func runUpdate(cmd *cobra.Command, args []string) error {
-	brancher, err := openBrancher()
+	brancher, release, err := openLocked(cmd, args)
 	if err != nil {
 		return err
 	}
+	defer release()
 
 	var name string
 	if len(args) == 0 {

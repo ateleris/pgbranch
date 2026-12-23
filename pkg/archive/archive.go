@@ -12,8 +12,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/le-vlad/pgbranch/pkg/config"
-	"github.com/le-vlad/pgbranch/pkg/postgres"
+	"github.com/ateleris/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/postgres"
 )
 
 // Archive represents a pgbranch snapshot archive.

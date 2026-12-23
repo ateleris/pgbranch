@@ -53,7 +53,11 @@ func TestAcquireRemovesStaleLockFromDeadProcess(t *testing.T) {
 
 	// Spawn a trivial short-lived process and wait for it to exit, so we
 	// have a PID that is guaranteed not to be running any more.
-	cmd := exec.Command("true")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self, "-test.run=^$")
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("spawning helper process: %v", err)
 	}

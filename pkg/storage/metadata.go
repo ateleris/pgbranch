@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/le-vlad/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/config"
 )
 
 // MetadataFileName is the name of the metadata file in the pgbranch directory.
@@ -31,12 +31,34 @@ type Branch struct {
 	// Metadata.MigrateSnapshots. Kept populated for the primary database so
 	// library callers that read it directly do not break.
 	Snapshot string `json:"snapshot,omitempty"`
+	// Protected branches are skipped by prune and need force to delete.
+	Protected bool `json:"protected,omitempty"`
+	// Sizes maps each working database name to the on-disk size in bytes of
+	// this branch's snapshot, as measured when the snapshot was last written.
+	Sizes map[string]int64 `json:"sizes,omitempty"`
 }
 
 // SnapshotFor returns the snapshot database name for the given working
 // database, or "" if the branch has no snapshot for it.
 func (b *Branch) SnapshotFor(db string) string {
 	return b.Snapshots[db]
+}
+
+// Size returns the total size of the branch's snapshots in bytes, and false
+// if any of them has not been measured yet.
+func (b *Branch) Size() (int64, bool) {
+	if len(b.Snapshots) == 0 {
+		return 0, false
+	}
+	var total int64
+	for db := range b.Snapshots {
+		size, ok := b.Sizes[db]
+		if !ok {
+			return 0, false
+		}
+		total += size
+	}
+	return total, true
 }
 
 // IsStale returns true if the branch hasn't been accessed in the specified
@@ -115,7 +137,8 @@ func LoadMetadata(dir string) (*Metadata, error) {
 	return &meta, nil
 }
 
-// Save writes the metadata to the metadata file under Root.
+// Save writes the metadata to the metadata file under Root. The file is
+// replaced atomically, so an interrupted save never leaves it truncated.
 func (m *Metadata) Save() error {
 	if m.Root == "" {
 		return fmt.Errorf("metadata Root is not set")
@@ -126,11 +149,31 @@ func (m *Metadata) Save() error {
 		return fmt.Errorf("failed to serialize metadata: %w", err)
 	}
 
-	if err := os.WriteFile(MetadataPath(m.Root), data, 0644); err != nil {
+	path := MetadataPath(m.Root)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0644); err != nil {
+		return fmt.Errorf("failed to write metadata file: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
 		return fmt.Errorf("failed to write metadata file: %w", err)
 	}
 
 	return nil
+}
+
+// SnapshotName returns the snapshot database name to use for branch's copy of
+// db. Different branch names can sanitize to the same database name (e.g.
+// "fix/login" and "fix-login"), so if another branch already uses the plain
+// name, the one with a hash of the branch name appended is returned.
+func (m *Metadata) SnapshotName(db, branch string) string {
+	name := SnapshotDBName(db, branch)
+	for other, b := range m.Branches {
+		if other != branch && b.Snapshots[db] == name {
+			return hashedSnapshotDBName(db, branch)
+		}
+	}
+	return name
 }
 
 // AddBranch creates and adds a new branch to the metadata. snapshots maps
@@ -210,13 +253,13 @@ func (m *Metadata) SetCurrentBranch(name string) error {
 
 // GetStaleBranches returns all branches that haven't been accessed
 // in the specified number of days. Excludes root branches (branches with no parent)
-// as they represent the main base branch of the project.
+// as they represent the main base branch of the project, and protected branches.
 func (m *Metadata) GetStaleBranches(staleDays int) []*Branch {
 	var stale []*Branch
 	for _, branch := range m.Branches {
 		// We don't want to have our main branches stale and get them removed by accident.
 		// Even though it is unlikely that they will be stale, we still want to exclude them.
-		if branch.Parent == "" {
+		if branch.Parent == "" || branch.Protected {
 			continue
 		}
 		if branch.IsStale(staleDays) {

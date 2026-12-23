@@ -10,11 +10,11 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
-	"github.com/le-vlad/pgbranch/internal/credentials"
-	"github.com/le-vlad/pgbranch/internal/gitx"
-	"github.com/le-vlad/pgbranch/internal/hooks"
-	"github.com/le-vlad/pgbranch/pkg/config"
-	"github.com/le-vlad/pgbranch/pkg/core"
+	"github.com/ateleris/pgbranch/internal/credentials"
+	"github.com/ateleris/pgbranch/internal/gitx"
+	"github.com/ateleris/pgbranch/internal/hooks"
+	"github.com/ateleris/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/core"
 )
 
 var (
@@ -95,6 +95,8 @@ func runInit(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	startLog(dir, cmd.CommandPath())
+
 	green := color.New(color.FgGreen).SprintFunc()
 	names := make([]string, len(databases))
 	for i, db := range databases {
@@ -119,6 +121,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 
 	brancher, err := core.Open(dir)
 	if err == nil {
+		brancher.Client.Logger = logger
 		gitBranch := ""
 		if repo, gerr := gitx.Open(dir); gerr == nil {
 			if cb, cerr := repo.CurrentBranch(); cerr == nil {

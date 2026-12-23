@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/le-vlad/pgbranch/internal/gitx"
+	"github.com/ateleris/pgbranch/internal/gitx"
 )
 
 // oldForkHook mirrors the previous fork's post-checkout hook well enough to
@@ -53,6 +53,7 @@ func newTestRepo(t *testing.T) (*gitx.Repo, string) {
 	runGit(t, dir, "init", "-b", "main")
 	runGit(t, dir, "config", "user.name", "Test User")
 	runGit(t, dir, "config", "user.email", "test@example.com")
+	runGit(t, dir, "config", "commit.gpgsign", "false")
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "file.txt"), []byte("hello"), 0644))
 	runGit(t, dir, "add", "file.txt")

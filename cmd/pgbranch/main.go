@@ -1,6 +1,6 @@
 package main
 
-import "github.com/le-vlad/pgbranch/internal/cli"
+import "github.com/ateleris/pgbranch/internal/cli"
 
 var (
 	version = "dev"

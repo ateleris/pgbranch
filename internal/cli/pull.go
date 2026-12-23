@@ -1,13 +1,14 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
 
-	"github.com/le-vlad/pgbranch/pkg/archive"
-	"github.com/le-vlad/pgbranch/pkg/storage"
+	"github.com/ateleris/pgbranch/pkg/archive"
+	"github.com/ateleris/pgbranch/pkg/postgres"
 )
 
 func newPullCmd() *cobra.Command {
@@ -64,7 +65,7 @@ Examples:
 				return fmt.Errorf("failed to create remote: %w", err)
 			}
 
-			ctx := context.Background()
+			ctx := cmd.Context()
 
 			exists, err := r.Exists(ctx, branchName)
 			if err != nil {
@@ -100,27 +101,63 @@ Examples:
 				fmt.Printf("  pg_dump version: %s\n", arch.Manifest.PgDumpVersion)
 			}
 
-			if brancher.Metadata.BranchExists(targetName) && force {
+			brancher, release, err := openLocked(cmd, args)
+			if err != nil {
+				return err
+			}
+			defer release()
+
+			existing, exists := brancher.Metadata.GetBranch(targetName)
+			if exists && !force {
+				return fmt.Errorf("branch '%s' was created locally in the meantime. Use --force to overwrite", targetName)
+			}
+
+			fmt.Printf("Restoring to local snapshot...\n")
+
+			primary := brancher.Config.PrimaryDatabase()
+			snapshotDBName := brancher.Metadata.SnapshotName(primary, targetName)
+			client := brancher.Client
+
+			taken, err := client.Exists(ctx, snapshotDBName)
+			if err != nil {
+				return err
+			}
+			if taken && (!exists || existing.SnapshotFor(primary) != snapshotDBName) {
+				return fmt.Errorf("failed to pull branch: %w: %q", postgres.ErrDatabaseExists, snapshotDBName)
+			}
+
+			// Restore under a temporary name, so that a failed or interrupted
+			// pull leaves an existing branch untouched.
+			scratch := postgres.ScratchDBName(snapshotDBName)
+			if err := client.DropDatabaseByName(ctx, scratch); err != nil {
+				return err
+			}
+			if err := client.RestoreSnapshotFromReader(ctx, scratch, bytes.NewReader(arch.DumpData)); err != nil {
+				return fmt.Errorf("failed to restore snapshot: %w", err)
+			}
+
+			protected := false
+			if exists {
+				protected = existing.Protected
 				fmt.Printf("Removing existing local branch '%s'...\n", targetName)
-				if err := brancher.DeleteBranch(cmd.Context(), targetName, true); err != nil {
+				if err := brancher.DeleteBranch(ctx, targetName, true); err != nil {
+					client.DiscardDatabase(ctx, scratch)
 					return fmt.Errorf("failed to delete existing branch: %w", err)
 				}
 			}
 
-			primary := brancher.Config.PrimaryDatabase()
-			snapshotDBName := storage.SnapshotDBName(primary, targetName)
-
-			fmt.Printf("Restoring to local snapshot...\n")
-
-			if err := arch.Restore(ctx, brancher.Config, snapshotDBName); err != nil {
-				return fmt.Errorf("failed to restore snapshot: %w", err)
+			if err := client.RenameDatabase(context.WithoutCancel(ctx), scratch, snapshotDBName); err != nil {
+				client.DiscardDatabase(ctx, scratch)
+				return err
 			}
 
 			branch := brancher.Metadata.AddBranch(targetName, "", map[string]string{primary: snapshotDBName})
 			branch.Snapshot = snapshotDBName
+			branch.Protected = protected
+			brancher.RecordSize(ctx, branch, primary)
 
 			if err := brancher.Metadata.Save(); err != nil {
-				_ = brancher.Client.DeleteSnapshot(cmd.Context(), snapshotDBName)
+				client.DiscardDatabase(ctx, snapshotDBName)
 				return fmt.Errorf("failed to save metadata: %w", err)
 			}
 

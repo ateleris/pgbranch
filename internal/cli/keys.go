@@ -6,7 +6,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
-	"github.com/le-vlad/pgbranch/internal/credentials"
+	"github.com/ateleris/pgbranch/internal/credentials"
 )
 
 func newKeysCmd() *cobra.Command {

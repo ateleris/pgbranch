@@ -4,7 +4,7 @@ import (
 	"context"
 	"log"
 
-	"github.com/le-vlad/pgbranch/pkg/remote"
+	"github.com/ateleris/pgbranch/pkg/remote"
 )
 
 // Supplying credentials from the host application's own secret store, rather

@@ -7,7 +7,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
-	"github.com/le-vlad/pgbranch/pkg/core"
+	"github.com/ateleris/pgbranch/pkg/core"
 )
 
 var deleteForce bool
@@ -18,7 +18,7 @@ var deleteCmd = &cobra.Command{
 	Short:   "Delete a branch",
 	Long: `Delete a branch and its snapshot.
 
-Cannot delete the current branch unless --force is used.
+Cannot delete the current branch or a protected branch unless --force is used.
 
 Example:
   pgbranch delete feature-x
@@ -28,20 +28,15 @@ Example:
 }
 
 func init() {
-	deleteCmd.Flags().BoolVarP(&deleteForce, "force", "f", false, "Force delete even if current branch")
+	deleteCmd.Flags().BoolVarP(&deleteForce, "force", "f", false, "Force delete even if current or protected branch")
 }
 
 func runDelete(cmd *cobra.Command, args []string) error {
-	brancher, err := openBrancher()
+	brancher, release, err := openLocked(cmd, args)
 	if err != nil {
 		return err
 	}
-
-	l, err := acquireLock()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = l.Release() }()
+	defer release()
 
 	name := args[0]
 
@@ -51,6 +46,9 @@ func runDelete(cmd *cobra.Command, args []string) error {
 		var branchErr *core.BranchError
 		if errors.As(err, &branchErr) && errors.Is(err, core.ErrCurrentBranch) {
 			return fmt.Errorf("cannot delete current branch '%s'. Use --force to override", branchErr.Name)
+		}
+		if errors.As(err, &branchErr) && errors.Is(err, core.ErrProtectedBranch) {
+			return fmt.Errorf("branch '%s' is protected. Use --force to delete it anyway", branchErr.Name)
 		}
 		return err
 	}
