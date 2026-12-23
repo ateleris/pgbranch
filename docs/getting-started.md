@@ -9,17 +9,11 @@ description: Install pgbranch and create your first database branches
 ## Installation
 
 Download a binary for Linux, macOS or Windows from the
-[releases page](https://github.com/ateleris/pgbranch/releases/latest), or build from source:
+[releases page](https://github.com/ateleris/pgbranch/releases/latest), or use Go:
 
 ```bash
-git clone https://github.com/ateleris/pgbranch.git
-cd pgbranch
-go install ./cmd/pgbranch
-pgbranch version
+go install github.com/ateleris/pgbranch/cmd/pgbranch@latest
 ```
-
-The module path is still `github.com/le-vlad/pgbranch` to keep upstream merges easy, so
-`go install github.com/le-vlad/pgbranch/...@latest` installs upstream, not this fork.
 
 A container image is published to `ghcr.io/ateleris/pgbranch` for each release.
 
@@ -32,7 +26,7 @@ A container image is published to `ghcr.io/ateleris/pgbranch` for each release.
   if any database uses (or resolves to, under `auto`) the `dump` clone
   strategy, or for `push`/`pull`.
 - `git`, if you use `pgbranch hook install` / `pgbranch sync`.
-- Go 1.26+ (only when building from source)
+- Go 1.26+, only for `go install` or building from source
 
 ## Set up a project
 

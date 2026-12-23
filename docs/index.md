@@ -13,8 +13,6 @@ Git branching for your PostgreSQL database.
 [Get started](getting-started.md){: .btn .btn-primary .mr-2 }
 [View on GitHub](https://github.com/ateleris/pgbranch){: .btn }
 
-![A blue elephant at a crossroads with signs for feature, bugfix and release branches](assets/pgbranch.jpg)
-
 You run migrations on a feature branch, then switch back to `main`. The code
 is back to normal, but the database still has the feature's schema, and nothing
 works until you roll it back by hand or re-seed.
@@ -50,9 +48,11 @@ out a branch saves the working database to the current branch's snapshot, then
 replaces it with a copy of the target branch's snapshot. Your connection string
 never changes.
 
+![On git checkout feature-x, pgbranch saves myapp_dev to the main snapshot and loads the feature-x snapshot into it](assets/checkout.svg)
+
 {: .warning }
 > pgbranch is for **local development only**. A checkout replaces your working
 > database and closes all connections to it.
 
-This is the [ateleris fork](https://github.com/ateleris/pgbranch) of
-[le-vlad/pgbranch](https://github.com/le-vlad/pgbranch).
+pgbranch is [MIT licensed](https://github.com/ateleris/pgbranch/blob/main/LICENSE)
+and started as a fork of [le-vlad/pgbranch](https://github.com/le-vlad/pgbranch).

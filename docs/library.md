@@ -11,12 +11,8 @@ drive branching and migration from your own Go program instead of shelling out
 to the CLI.
 
 ```bash
-go mod edit -replace github.com/le-vlad/pgbranch=github.com/ateleris/pgbranch@latest
-go mod tidy    # after adding the import to your code
+go get github.com/ateleris/pgbranch
 ```
-
-The module path is still the upstream one, so without the `replace` you get
-upstream pgbranch instead of this fork.
 
 | Package | What it does |
 | --- | --- |

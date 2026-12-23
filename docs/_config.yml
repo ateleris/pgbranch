@@ -2,6 +2,7 @@ title: pgbranch
 description: Git branching for your PostgreSQL database
 remote_theme: just-the-docs/just-the-docs@v0.12.0
 color_scheme: pgbranch
+logo: /assets/logo.svg
 favicon_ico: /assets/favicon.png
 
 aux_links:
