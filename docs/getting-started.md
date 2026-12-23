@@ -17,6 +17,21 @@ go install github.com/ateleris/pgbranch/cmd/pgbranch@latest
 
 A container image is published to `ghcr.io/ateleris/pgbranch` for each release.
 
+### Updating
+
+```bash
+pgbranch self-update           # install the latest release
+pgbranch self-update --check   # only show whether there is one
+```
+
+This downloads the release from GitHub, verifies its checksum and replaces the
+binary you ran. Versions before 1.3.0 do not have this command, so update those
+by installing pgbranch again.
+
+{: .note }
+> `pgbranch update` is something else: it saves the working database to a
+> branch's snapshot.
+
 ### Requirements
 
 - A reachable PostgreSQL server – branching and checkout run entirely
