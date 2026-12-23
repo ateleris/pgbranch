@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/le-vlad/pgbranch/pkg/config"
-	"github.com/le-vlad/pgbranch/pkg/storage"
+	"github.com/ateleris/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/storage"
 )
 
 // Most of the Brancher surface never touches PostgreSQL: only CreateBranch,

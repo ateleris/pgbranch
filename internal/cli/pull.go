@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/le-vlad/pgbranch/pkg/archive"
-	"github.com/le-vlad/pgbranch/pkg/postgres"
+	"github.com/ateleris/pgbranch/pkg/archive"
+	"github.com/ateleris/pgbranch/pkg/postgres"
 )
 
 func newPullCmd() *cobra.Command {

@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/le-vlad/pgbranch/internal/gitx"
+	"github.com/ateleris/pgbranch/internal/gitx"
 )
 
 // oldForkHook mirrors the previous fork's post-checkout hook well enough to

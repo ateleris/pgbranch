@@ -11,7 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/le-vlad/pgbranch/internal/testutil"
+	"github.com/ateleris/pgbranch/internal/testutil"
 )
 
 func TestReplaceDatabase_HappyPath(t *testing.T) {

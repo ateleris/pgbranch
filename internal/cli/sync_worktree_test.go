@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/le-vlad/pgbranch/pkg/config"
-	"github.com/le-vlad/pgbranch/pkg/core"
-	"github.com/le-vlad/pgbranch/pkg/storage"
+	"github.com/ateleris/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/core"
+	"github.com/ateleris/pgbranch/pkg/storage"
 )
 
 // chdir changes the process working directory for the duration of the test

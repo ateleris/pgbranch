@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/le-vlad/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/config"
 )
 
 // pkg/config reports "not initialized in <dir>", which is right for a library

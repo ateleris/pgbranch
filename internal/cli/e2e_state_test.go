@@ -14,10 +14,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/le-vlad/pgbranch/internal/lock"
-	"github.com/le-vlad/pgbranch/internal/testutil"
-	"github.com/le-vlad/pgbranch/pkg/config"
-	"github.com/le-vlad/pgbranch/pkg/storage"
+	"github.com/ateleris/pgbranch/internal/lock"
+	"github.com/ateleris/pgbranch/internal/testutil"
+	"github.com/ateleris/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/storage"
 )
 
 func TestStateAcrossProcesses(t *testing.T) {

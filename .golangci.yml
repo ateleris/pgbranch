@@ -19,4 +19,4 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/le-vlad/pgbranch
+        - github.com/ateleris/pgbranch

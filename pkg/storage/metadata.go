@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/le-vlad/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/config"
 )
 
 // MetadataFileName is the name of the metadata file in the pgbranch directory.

@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/le-vlad/pgbranch/internal/testutil"
-	"github.com/le-vlad/pgbranch/pkg/config"
-	"github.com/le-vlad/pgbranch/pkg/postgres"
+	"github.com/ateleris/pgbranch/internal/testutil"
+	"github.com/ateleris/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/postgres"
 )
 
 // execOn runs sql against dbName using cfg's connection settings.

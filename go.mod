@@ -1,4 +1,4 @@
-module github.com/le-vlad/pgbranch
+module github.com/ateleris/pgbranch
 
 go 1.26.0
 

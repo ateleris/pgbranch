@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/le-vlad/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/config"
 )
 
 // newTestWorkspace returns a temp workspace directory with an initialized

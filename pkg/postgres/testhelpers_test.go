@@ -7,8 +7,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
-	"github.com/le-vlad/pgbranch/internal/testutil"
-	"github.com/le-vlad/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/internal/testutil"
+	"github.com/ateleris/pgbranch/pkg/config"
 )
 
 // dump14Config returns a config pointed at a fresh postgres:14-alpine

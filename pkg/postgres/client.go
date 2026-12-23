@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 
-	"github.com/le-vlad/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/config"
 )
 
 // objectInUseSQLState is the SQLSTATE Postgres returns when a DROP DATABASE,

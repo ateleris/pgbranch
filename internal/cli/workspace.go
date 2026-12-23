@@ -3,8 +3,8 @@ package cli
 import (
 	"path/filepath"
 
-	"github.com/le-vlad/pgbranch/internal/gitx"
-	"github.com/le-vlad/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/internal/gitx"
+	"github.com/ateleris/pgbranch/pkg/config"
 )
 
 // findWorkspace walks up from start looking for a .pgbranch directory. If

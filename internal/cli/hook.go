@@ -6,9 +6,9 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
-	"github.com/le-vlad/pgbranch/internal/gitx"
-	"github.com/le-vlad/pgbranch/internal/hooks"
-	"github.com/le-vlad/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/internal/gitx"
+	"github.com/ateleris/pgbranch/internal/hooks"
+	"github.com/ateleris/pgbranch/pkg/config"
 )
 
 var hookCmd = &cobra.Command{

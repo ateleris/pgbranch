@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/le-vlad/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/config"
 )
 
 func runGit(t *testing.T, dir string, args ...string) {

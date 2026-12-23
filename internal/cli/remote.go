@@ -6,9 +6,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/le-vlad/pgbranch/internal/credentials"
-	"github.com/le-vlad/pgbranch/pkg/config"
-	"github.com/le-vlad/pgbranch/pkg/remote"
+	"github.com/ateleris/pgbranch/internal/credentials"
+	"github.com/ateleris/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/remote"
 )
 
 func newRemoteCmd() *cobra.Command {

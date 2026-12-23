@@ -11,9 +11,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/le-vlad/pgbranch/pkg/config"
-	"github.com/le-vlad/pgbranch/pkg/postgres"
-	"github.com/le-vlad/pgbranch/pkg/storage"
+	"github.com/ateleris/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/postgres"
+	"github.com/ateleris/pgbranch/pkg/storage"
 )
 
 // Errors returned by Brancher operations. Callers should test for them with

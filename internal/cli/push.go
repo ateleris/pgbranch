@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/le-vlad/pgbranch/pkg/archive"
+	"github.com/ateleris/pgbranch/pkg/archive"
 )
 
 func newPushCmd() *cobra.Command {

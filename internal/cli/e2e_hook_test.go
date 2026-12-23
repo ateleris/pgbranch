@@ -12,9 +12,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 
-	"github.com/le-vlad/pgbranch/internal/testutil"
-	"github.com/le-vlad/pgbranch/pkg/config"
-	"github.com/le-vlad/pgbranch/pkg/storage"
+	"github.com/ateleris/pgbranch/internal/testutil"
+	"github.com/ateleris/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/storage"
 )
 
 // buildPgbranch builds the pgbranch binary for these tests and returns the

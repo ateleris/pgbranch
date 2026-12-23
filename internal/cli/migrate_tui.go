@@ -10,7 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/le-vlad/pgbranch/pkg/migrate"
+	"github.com/ateleris/pgbranch/pkg/migrate"
 )
 
 var (

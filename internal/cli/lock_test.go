@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/le-vlad/pgbranch/internal/lock"
-	"github.com/le-vlad/pgbranch/pkg/config"
-	"github.com/le-vlad/pgbranch/pkg/core"
-	"github.com/le-vlad/pgbranch/pkg/storage"
+	"github.com/ateleris/pgbranch/internal/lock"
+	"github.com/ateleris/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/pkg/core"
+	"github.com/ateleris/pgbranch/pkg/storage"
 )
 
 // TestDoSync_HookMode_LockHeld_IsANoOp verifies that when another pgbranch

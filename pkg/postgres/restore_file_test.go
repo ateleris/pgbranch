@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/le-vlad/pgbranch/internal/testutil"
-	"github.com/le-vlad/pgbranch/pkg/config"
+	"github.com/ateleris/pgbranch/internal/testutil"
+	"github.com/ateleris/pgbranch/pkg/config"
 )
 
 func dumpToFile(t *testing.T, cfg *config.Config, db, format string) string {

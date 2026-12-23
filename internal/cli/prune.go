@@ -8,8 +8,8 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
-	"github.com/le-vlad/pgbranch/internal/gitx"
-	"github.com/le-vlad/pgbranch/pkg/core"
+	"github.com/ateleris/pgbranch/internal/gitx"
+	"github.com/ateleris/pgbranch/pkg/core"
 )
 
 var (

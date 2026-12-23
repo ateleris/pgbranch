@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/spf13/cobra"
 
-	"github.com/le-vlad/pgbranch/pkg/schema"
+	"github.com/ateleris/pgbranch/pkg/schema"
 )
 
 func newMergeCmd() *cobra.Command {

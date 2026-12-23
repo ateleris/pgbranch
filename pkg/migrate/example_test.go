@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/le-vlad/pgbranch/pkg/migrate"
+	"github.com/ateleris/pgbranch/pkg/migrate"
 )
 
 // Running a migration from an application and consuming its progress as
