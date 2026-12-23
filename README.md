@@ -3,6 +3,8 @@
 [![CI](https://github.com/ateleris/pgbranch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ateleris/pgbranch/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/ateleris/pgbranch)](https://github.com/ateleris/pgbranch/releases/latest)
 
+**Documentation: [ateleris.github.io/pgbranch](https://ateleris.github.io/pgbranch/)**
+
 Fork of [le-vlad/pgbranch](https://github.com/le-vlad/pgbranch) with multiple databases per repo, TimescaleDB-aware cloning and a git-hook driven workflow.
 
 <p align="center">
@@ -19,14 +21,17 @@ Git branching for your PostgreSQL database.
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [Commands](#commands)
+- [Managing Branches](#managing-branches)
 - [Multiple Databases](#multiple-databases)
 - [Clone Strategies & TimescaleDB](#clone-strategies--timescaledb)
+- [Restoring a Dump File](#restoring-a-dump-file)
 - [Schema Diff](#schema-diff)
 - [Schema Merge](#schema-merge) *(Beta)*
 - [Continuous Migration](#continuous-migration)
 - [Automatic Branch Switching](#automatic-branch-switching)
 - [Configuration](#configuration)
 - [Passwords](#passwords)
+- [Log File](#log-file)
 - [Remotes](#remotes)
 - [Troubleshooting](#troubleshooting)
 - [Using pgbranch as a Library](#using-pgbranch-as-a-library)
@@ -118,18 +123,23 @@ pgbranch hook install
 
 ```
 pgbranch init -d <database>    Initialize pgbranch (repeat -d for multiple databases)
-pgbranch branch                List all branches
+pgbranch branch [--size]       List all branches and the disk space they use
 pgbranch branch <name>         Create a branch from current state
 pgbranch branch <name> --from <b>  Create a branch from another branch's snapshot
 pgbranch checkout <name>       Switch to a branch
 pgbranch checkout -b <name> [--from <b>]  Create a new branch and switch to it
+pgbranch update [name]         Save the working database(s) to a branch's snapshot
 pgbranch delete <name>         Delete a branch
+pgbranch protect <name>        Protect a branch from prune and delete
+pgbranch unprotect <name>      Remove the protection
 pgbranch status                Show current branch and per-database info
 pgbranch log                   Show all branches with details
 pgbranch sync                  Sync the DB branch with the current git branch
 pgbranch reset [--from <b>]    Reset working database(s) to a branch's snapshot
+pgbranch restore <name> <dump-file> [-d <db>]  Create a branch from a pg_dump file
 pgbranch prune                 Remove stale branches
 pgbranch prune --gone          Remove branches whose git branch no longer exists locally
+pgbranch orphans [--drop]      Find leftover databases that belong to no branch
 pgbranch hook install          Install the post-checkout git hook
 pgbranch hook uninstall        Remove the git hook
 pgbranch diff <branch1> [branch2]  Compare schemas between branches (primary database)
@@ -157,6 +167,60 @@ database -- the first one listed in `-d`/`databases`.
 git is currently on a different branch, it also snapshots them as that
 branch and makes it current -- so pgbranch never records your working state
 under "main" while git says you're on "develop".
+
+## Managing Branches
+
+### Disk Space
+
+Every snapshot is a full copy of the database, so branches add up.
+`pgbranch branch` shows what each one uses:
+
+```
+* feature-auth    360.2 MB
+  main            344.0 MB
+  prod-copy         3.1 GB  protected
+
+Total: 3.8 GB in 3 branch(es)
+```
+
+Sizes are recorded when a snapshot is written, so listing is instant and works
+without a connection. Branches from before sizes were recorded show `?` until
+you run `pgbranch branch --size` once, which can take a while on a server with
+many snapshots.
+
+### Pruning
+
+```bash
+pgbranch prune                 # pick from branches not checked out for 7+ days
+pgbranch prune -d 30           # use a different threshold
+pgbranch prune --gone          # branches whose git branch no longer exists locally
+pgbranch prune --gone --dry-run  # only show what would be deleted
+```
+
+The baseline branch, the current branch and protected branches are never pruned.
+
+### Protected Branches
+
+```bash
+pgbranch protect prod-copy
+pgbranch unprotect prod-copy
+```
+
+`prune` skips a protected branch, and `delete` refuses to delete it without
+`--force`. Use it for branches that have no git branch of their own, which
+`prune --gone` would otherwise consider gone. Branches created with
+[`pgbranch restore`](#restoring-a-dump-file) are protected automatically.
+
+### Orphan Databases
+
+If pgbranch is killed halfway through an operation, a database can be left on
+the server that belongs to no branch. `pgbranch orphans` lists them, and
+`pgbranch orphans --drop` drops them after asking for confirmation.
+
+Only names pgbranch would generate for this workspace's databases are
+considered. Another workspace that manages a database of the *same name* on the
+same server (such as a second clone of your repository) generates the same
+names, so its snapshots are listed too: check before dropping.
 
 ## Multiple Databases
 
@@ -218,6 +282,32 @@ or defaulted with `--strategy` (`config.json`'s `strategy` field). Strategies:
 `pg_dump` and `pg_restore` must be on `PATH` and version-compatible with
 (specifically, not older than) the server for the `dump` strategy to work;
 if they're missing, the error names the missing binary with an install hint.
+
+## Restoring a Dump File
+
+`pgbranch restore <branch> <dump-file>` creates a new branch from an
+existing `pg_dump` archive (custom, tar or directory format), e.g. a copy of
+production:
+
+```bash
+pgbranch restore prod-copy dump.tar -d myapp --checkout
+```
+
+The dump is restored straight into the new branch's snapshot for one
+database (`-d`, required when more than one is configured). The other
+databases are cloned from the working databases, or from another branch with
+`--from <branch>`. `-j <n>` runs `pg_restore` in parallel (custom and
+directory formats only). Plain SQL dumps are not supported.
+
+The new branch is [protected](#protected-branches), so `prune` leaves it alone.
+If the restore fails or you press Ctrl-C, nothing is left behind.
+
+Dumps that contain the `timescaledb` extension get
+`timescaledb_pre_restore()`/`timescaledb_post_restore()` around the restore, and
+the extension is created at the version recorded in the dump. If the server does
+not provide that version, the restore fails before touching any data. TimescaleDB
+versions that do not record it in the dump (such as 2.12 and older) are restored
+at the server's default version, which only works if the two are close enough.
 
 ## Schema Diff
 
@@ -410,8 +500,8 @@ name is lowercased, every character outside `[a-z0-9_]` becomes `_`, and runs
 of `_` are collapsed to one. If the result would exceed 63 bytes (Postgres's
 identifier limit), it's truncated so the last 7 bytes are `_` followed by
 the first 6 hex characters of the SHA-1 hash of the original (unsanitized)
-branch name -- this keeps long or colliding branch names deterministic and
-distinct. This only affects newly created branches; existing snapshots keep
+branch name. The same suffix is added when another branch already uses the
+name, e.g. for `fix-login` when `fix/login` exists. This only affects newly created branches; existing snapshots keep
 whatever name is already recorded in their metadata.
 
 ## Automatic Branch Switching
@@ -441,8 +531,8 @@ git branch instead of hook arguments.
 
 ### Concurrent operations
 
-Checkout, branch creation, delete, prune, reset and sync all take an
-exclusive lock on `.pgbranch/lock` while they run, so two of these commands
+Every command that changes branches or databases takes an exclusive lock on
+`.pgbranch/lock` while it runs, so two of these commands
 (e.g. a hook firing while another one is still in progress) can't race on
 the same working databases. In hook mode, if the lock is already held,
 sync just prints a message and skips -- it never fails your `git
@@ -450,6 +540,13 @@ checkout`. Run outside the hook, a held lock is a normal error. A lock file
 left behind by a crashed process is detected as stale (the PID it names is
 no longer running) and cleared automatically; if that heuristic ever gets
 it wrong, delete `.pgbranch/lock` by hand.
+
+The lock is not held while a command waits for you to confirm. If you switch
+branches elsewhere before confirming a `reset`, it stops without changing
+anything.
+
+Ctrl-C cancels the running operation and removes any half-finished snapshot.
+Pressing it a second time quits immediately, without cleaning up.
 
 ### Installing the hook
 
@@ -529,6 +626,22 @@ the `pg_dump`/`pg_restore` it shells out to for the `dump` strategy and for
 If you do pass `-W`, `init` stores the password in `.pgbranch/config.json`
 **in plain text** and prints a warning telling you so.
 
+## Log File
+
+Every command that changes something is recorded in `.pgbranch/pgbranch.log`,
+along with each database it cloned, restored, dropped or renamed, how long that
+took, and any error. This includes syncs started by the git hook, whose output is
+easy to miss in an editor or GUI git client.
+
+```
+time=2026-12-23T13:50:05.584+01:00 level=INFO msg=start pid=6934 cmd="pgbranch branch fix/login" version=v1.2.0
+time=2026-12-23T13:50:05.634+01:00 level=INFO msg="clone database" pid=6934 from=app to=app_pgbranch_fix_login strategy=auto duration=50ms
+time=2026-12-23T13:50:05.640+01:00 level=INFO msg=done pid=6934 cmd="pgbranch branch fix/login" duration=56ms
+```
+
+`pgbranch status` prints the file's location. At 5 MB it is moved to
+`pgbranch.log.1`, replacing the previous one. Passwords are not logged.
+
 ## Remotes
 
 Share database snapshots across machines or with your team using remote storage backends.
@@ -597,7 +710,7 @@ pgbranch pull main --force
 
 ### Credentials
 
-For S3 and R2 remotes, pgbranch will prompt for your access key and secret key. These credentials are encrypted and stored in your project's `.pgbranch.json` config.
+For S3 and R2 remotes, pgbranch will prompt for your access key and secret key. These credentials are encrypted with the key in `~/.pgbranch_key` and stored in `.pgbranch/config.json`.
 
 To use environment variables instead (useful for CI/CD), add the remote with `--no-credentials`:
 
@@ -605,9 +718,21 @@ To use environment variables instead (useful for CI/CD), add the remote with `--
 pgbranch remote add origin s3://bucket/prefix --no-credentials
 ```
 
-Then set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in your environment.
+Then set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in your environment. R2 remotes also accept `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, and GCS remotes use `GOOGLE_APPLICATION_CREDENTIALS`.
 
 ## Troubleshooting
+
+**Something went wrong and you missed the message** -- look at the end of
+`.pgbranch/pgbranch.log`. See [Log File](#log-file).
+
+**The database didn't switch with the git branch** -- the log shows whether the
+hook ran and why it failed. If there is no `pgbranch sync --hook` entry for the
+checkout, check that the hook is installed (`pgbranch hook install`), that
+`pgbranch version` finds the version you expect on `PATH`, and that the checkout
+wasn't one of the cases [sync skips](#automatic-branch-switching).
+
+**"database already exists" when creating a branch** -- usually left over from an
+operation that was killed. See [Orphan Databases](#orphan-databases).
 
 **"database is being accessed by other users"** -- normal transient noise
 from the `template` clone strategy (typically a TimescaleDB background
@@ -636,8 +761,12 @@ drive branching and migration from your own Go program instead of shelling out
 to the CLI.
 
 ```bash
-go get github.com/le-vlad/pgbranch
+go mod edit -replace github.com/le-vlad/pgbranch=github.com/ateleris/pgbranch@latest
+go mod tidy    # after adding the import to your code
 ```
+
+The module path is still the upstream one, so without the `replace` you get
+upstream pgbranch instead of this fork.
 
 | Package | What it does |
 | --- | --- |
@@ -671,12 +800,16 @@ if errors.Is(err, config.ErrNotInitialized) {
         Port:     5432,
         User:     "postgres",
     })
+    if err != nil {
+        return err
+    }
+    brancher, err = core.Open("/srv/tenants/acme")
 }
 if err != nil {
     return err
 }
 
-if err := brancher.CreateBranch(ctx, "feature-x"); err != nil {
+if err := brancher.CreateBranch(ctx, "feature-x", ""); err != nil {
     return err
 }
 if err := brancher.Checkout(ctx, "feature-x"); err != nil {
@@ -685,8 +818,15 @@ if err := brancher.Checkout(ctx, "feature-x"); err != nil {
 ```
 
 Failures use sentinel errors, so you can branch on them with `errors.Is`:
-`config.ErrNotInitialized`, `core.ErrBranchNotFound`, `core.ErrBranchExists`
-and `core.ErrCurrentBranch`.
+`config.ErrNotInitialized`, `core.ErrBranchNotFound`, `core.ErrBranchExists`,
+`core.ErrCurrentBranch`, `core.ErrProtectedBranch` and
+`postgres.ErrDatabaseExists`.
+
+Nothing is logged by default. Set `brancher.Client.Logger` to a `*slog.Logger` to
+get a record of every database created, dropped or renamed.
+
+A `Brancher` holds the metadata it was opened with. If several processes use the
+same workspace, serialize them and call `core.Open` again for each operation.
 
 Branch failures also carry the branch name, so you never have to parse a
 message to find out which one failed:
@@ -755,9 +895,9 @@ behavior described under [Credentials](#credentials).
 ## Caveats
 
 - This is for **local development only**. Don't use this in production.
-- Checkout **replaces your working database(s)**. Uncommitted changes are
-  gone, and active connections are terminated -- fine as long as your app
-  isn't connected or running.
+- Checkout **replaces your working database(s)** and terminates active
+  connections. The current state is saved to the current branch's snapshot
+  first; if no branch is checked out yet, it is lost.
 - Checkout is a safe swap: the target snapshot is cloned into a temporary
   database first, and only swapped into place once that clone succeeds. If
   cloning fails, your working database is left untouched and the temporary
