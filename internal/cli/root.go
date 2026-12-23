@@ -13,6 +13,7 @@ import (
 	"github.com/le-vlad/pgbranch/internal/lock"
 	"github.com/le-vlad/pgbranch/pkg/config"
 	"github.com/le-vlad/pgbranch/pkg/core"
+	"github.com/le-vlad/pgbranch/pkg/postgres"
 )
 
 var rootCmd = &cobra.Command{
@@ -46,7 +47,20 @@ func Execute(info BuildInfo) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if err := rootCmd.ExecuteContext(ctx); err != nil {
+	// The first Ctrl-C cancels the operation so it can clean up after
+	// itself; restoring the default handler lets a second one kill it.
+	unregister := context.AfterFunc(ctx, func() {
+		stop()
+		fmt.Fprintln(os.Stderr, "\nInterrupted, cleaning up. Press Ctrl-C again to quit immediately.")
+	})
+	defer unregister()
+
+	err := rootCmd.ExecuteContext(ctx)
+	finishLog(err)
+	if errors.Is(err, postgres.ErrDatabaseExists) {
+		fmt.Fprintln(os.Stderr, "It may be left over from an interrupted operation: see 'pgbranch orphans'.")
+	}
+	if err != nil {
 		os.Exit(1)
 	}
 }
@@ -75,17 +89,49 @@ func openBrancher() (*core.Brancher, error) {
 	if err != nil {
 		return nil, notInitializedHint(err)
 	}
+	brancher.Client.Logger = logger
 	return brancher, nil
 }
 
+// openLocked acquires the workspace lock and then opens the workspace, for
+// commands that change it. The order matters: metadata loaded before the lock
+// is held may be outdated by the time it is saved, which would undo whatever
+// another pgbranch process changed in between. The command is recorded in the
+// log file. Callers must call release once the operation is done.
+func openLocked(cmd *cobra.Command, args []string) (brancher *core.Brancher, release func(), err error) {
+	dir, err := workspace()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !config.IsInitialized(dir) {
+		return nil, nil, notInitializedHint(config.ErrNotInitialized)
+	}
+	startLog(dir, commandLine(cmd, args))
+
+	l, err := acquireLock()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	brancher, err = openBrancher()
+	if err != nil {
+		_ = l.Release()
+		return nil, nil, err
+	}
+	return brancher, func() { _ = l.Release() }, nil
+}
+
 // acquireLock acquires the workspace's lock file, to serialize a mutating
-// operation (checkout, branch create, delete, prune, reset, sync) against
-// concurrent pgbranch invocations. Callers must release it (typically via
-// defer) once the operation is done.
+// operation (checkout, branch create, delete, prune, reset, sync, ...)
+// against concurrent pgbranch invocations. Callers must release it (typically
+// via defer) once the operation is done.
 func acquireLock() (*lock.Lock, error) {
 	dir, err := workspace()
 	if err != nil {
 		return nil, err
+	}
+	if !config.IsInitialized(dir) {
+		return nil, notInitializedHint(config.ErrNotInitialized)
 	}
 
 	l, err := lock.Acquire(config.RootDir(dir))
@@ -137,6 +183,7 @@ func init() {
 	rootCmd.AddCommand(newRemoteCmd())
 	rootCmd.AddCommand(newPushCmd())
 	rootCmd.AddCommand(newPullCmd())
+	rootCmd.AddCommand(newRestoreCmd())
 	rootCmd.AddCommand(newKeysCmd())
 	rootCmd.AddCommand(newMigrateCmd())
 }

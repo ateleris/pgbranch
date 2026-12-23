@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 
 	"github.com/le-vlad/pgbranch/pkg/config"
 )
@@ -51,9 +53,21 @@ func (c *Client) retryOnObjectInUse(ctx context.Context, dbName string, fn func(
 	return err
 }
 
+// ErrDatabaseExists is returned when a clone or restore would have to create
+// a database whose name is already taken.
+var ErrDatabaseExists = errors.New("database already exists")
+
+const (
+	cancelTimeout  = 10 * time.Second
+	discardTimeout = time.Minute
+)
+
 // Client provides methods for PostgreSQL database operations.
 type Client struct {
-	Config     *config.Config
+	Config *config.Config
+	// Logger receives one record per database created, dropped or renamed.
+	// Nothing is logged if it is nil.
+	Logger     *slog.Logger
 	runDump    func(ctx context.Context, args []string, env []string, w io.Writer) error
 	runRestore func(ctx context.Context, args []string, env []string, r io.Reader) (string, error)
 }
@@ -68,12 +82,34 @@ func NewClient(cfg *config.Config) *Client {
 }
 
 func (c *Client) connect(ctx context.Context, dbName string) (*pgx.Conn, error) {
-	connStr := c.Config.ConnectionURLForDB(dbName)
-	conn, err := pgx.Connect(ctx, connStr)
+	connConfig, err := pgx.ParseConfig(c.Config.ConnectionURLForDB(dbName))
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to database %s: %w", dbName, err)
+	}
+	// Wait for the server to confirm a cancellation. pgx otherwise just drops
+	// the connection, and a CREATE DATABASE still running on the server could
+	// complete after its result was already cleaned up.
+	connConfig.BuildContextWatcherHandler = func(conn *pgconn.PgConn) ctxwatch.Handler {
+		return &pgconn.CancelRequestContextWatcherHandler{Conn: conn, DeadlineDelay: cancelTimeout}
+	}
+
+	conn, err := pgx.ConnectConfig(ctx, connConfig)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to database %s: %w", dbName, err)
 	}
 	return conn, nil
+}
+
+func (c *Client) logOp(op string, start time.Time, err error, attrs ...any) {
+	if c.Logger == nil {
+		return
+	}
+	attrs = append(attrs, "duration", time.Since(start).Round(time.Millisecond))
+	if err != nil {
+		c.Logger.Error(op+" failed", append(attrs, "err", err)...)
+		return
+	}
+	c.Logger.Info(op, attrs...)
 }
 
 func (c *Client) connectAdmin(ctx context.Context) (*pgx.Conn, error) {
@@ -195,10 +231,12 @@ func (c *Client) TerminateConnectionsTo(ctx context.Context, dbName string) erro
 // DropDatabaseByName drops the specified database if it exists. It retries
 // when the database is briefly busy (e.g. TimescaleDB background workers
 // reconnecting after being terminated).
-func (c *Client) DropDatabaseByName(ctx context.Context, dbName string) error {
+func (c *Client) DropDatabaseByName(ctx context.Context, dbName string) (err error) {
+	defer func(start time.Time) { c.logOp("drop database", start, err, "db", dbName) }(time.Now())
+
 	query := fmt.Sprintf("DROP DATABASE IF EXISTS %s", pgx.Identifier{dbName}.Sanitize())
 
-	err := c.retryOnObjectInUse(ctx, dbName, func() error {
+	err = c.retryOnObjectInUse(ctx, dbName, func() error {
 		conn, err := c.connectAdmin(ctx)
 		if err != nil {
 			return err
@@ -214,16 +252,27 @@ func (c *Client) DropDatabaseByName(ctx context.Context, dbName string) error {
 	return nil
 }
 
+// DiscardDatabase drops a database left over from a failed operation. It
+// ignores errors and still runs when ctx is already cancelled, so an
+// interrupted operation cleans up after itself.
+func (c *Client) DiscardDatabase(ctx context.Context, dbName string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discardTimeout)
+	defer cancel()
+	_ = c.DropDatabaseByName(ctx, dbName)
+}
+
 // RenameDatabase renames database from to to. It terminates connections to
 // from first and retries on SQLSTATE 55006 (object in use), since
 // TimescaleDB background workers may reconnect right after termination.
-func (c *Client) RenameDatabase(ctx context.Context, from, to string) error {
+func (c *Client) RenameDatabase(ctx context.Context, from, to string) (err error) {
+	defer func(start time.Time) { c.logOp("rename database", start, err, "from", from, "to", to) }(time.Now())
+
 	query := fmt.Sprintf("ALTER DATABASE %s RENAME TO %s",
 		pgx.Identifier{from}.Sanitize(),
 		pgx.Identifier{to}.Sanitize(),
 	)
 
-	err := c.retryOnObjectInUse(ctx, from, func() error {
+	err = c.retryOnObjectInUse(ctx, from, func() error {
 		conn, err := c.connectAdmin(ctx)
 		if err != nil {
 			return err
@@ -256,6 +305,25 @@ func (c *Client) Exists(ctx context.Context, db string) (bool, error) {
 		return false, fmt.Errorf("failed to check database existence: %w", err)
 	}
 	return exists, nil
+}
+
+// DatabaseNames returns the names of all databases on the server, sorted.
+func (c *Client) DatabaseNames(ctx context.Context) ([]string, error) {
+	conn, err := c.connectAdmin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list databases: %w", err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+
+	rows, err := conn.Query(ctx, "SELECT datname FROM pg_database ORDER BY datname")
+	if err != nil {
+		return nil, fmt.Errorf("failed to list databases: %w", err)
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("failed to list databases: %w", err)
+	}
+	return names, nil
 }
 
 // Size returns the on-disk size of the named database in bytes.

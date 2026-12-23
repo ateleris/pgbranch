@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"bufio"
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -70,7 +68,7 @@ Examples:
 				return fmt.Errorf("target branch '%s' does not exist", targetBranch)
 			}
 
-			ctx := context.Background()
+			ctx := cmd.Context()
 
 			fmt.Printf("Extracting schema from '%s'...\n", sourceBranch)
 			sourceSchema, err := extractSchemaFromDB(ctx, brancher, source.Snapshot)
@@ -129,15 +127,26 @@ Examples:
 				fmt.Printf("\n%s This merge contains %d destructive change(s) that may result in data loss.\n",
 					red("⚠ WARNING:"), changeSet.DestructiveCount())
 
-				if !confirmPrompt("Do you want to proceed?") {
+				if !confirm(ctx, "Do you want to proceed?") {
 					fmt.Println("Merge cancelled.")
 					return nil
 				}
 			} else if !force {
-				if !confirmPrompt(fmt.Sprintf("Apply %d change(s) to '%s'?", len(changeSet.Changes), targetBranch)) {
+				if !confirm(ctx, fmt.Sprintf("Apply %d change(s) to '%s'?", len(changeSet.Changes), targetBranch)) {
 					fmt.Println("Merge cancelled.")
 					return nil
 				}
+			}
+
+			brancher, release, err := openLocked(cmd, args)
+			if err != nil {
+				return err
+			}
+			defer release()
+
+			target, ok = brancher.Metadata.GetBranch(targetBranch)
+			if !ok {
+				return fmt.Errorf("target branch '%s' was deleted in the meantime", targetBranch)
 			}
 
 			fmt.Printf("\nApplying changes to '%s'...\n", targetBranch)
@@ -166,6 +175,10 @@ Examples:
 			}
 
 			green := color.New(color.FgGreen).SprintFunc()
+			brancher.RecordSize(ctx, target, brancher.Config.PrimaryDatabase())
+			if err := brancher.Metadata.Save(); err != nil {
+				return err
+			}
 			fmt.Printf("\n%s Successfully merged %d change(s) from '%s' into '%s'\n",
 				green("✓"), len(result.Applied), sourceBranch, targetBranch)
 
@@ -179,19 +192,6 @@ Examples:
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation prompts")
 
 	return cmd
-}
-
-func confirmPrompt(message string) bool {
-	reader := bufio.NewReader(os.Stdin)
-
-	fmt.Printf("%s [y/N]: ", message)
-	response, err := reader.ReadString('\n')
-	if err != nil {
-		return false
-	}
-
-	response = strings.ToLower(strings.TrimSpace(response))
-	return response == "y" || response == "yes"
 }
 
 func writeMigrationFile(cs *schema.ChangeSet, source, target, dir string) error {

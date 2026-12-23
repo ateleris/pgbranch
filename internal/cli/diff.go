@@ -45,7 +45,7 @@ Examples:
 				return err
 			}
 
-			ctx := context.Background()
+			ctx := cmd.Context()
 
 			var fromDB, toDB string
 			var fromName, toName string

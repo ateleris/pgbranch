@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // DumpOptions configures pg_dump behavior
@@ -150,13 +151,15 @@ func (c *Client) DumpSnapshotToWriter(ctx context.Context, snapshotDBName string
 	return c.DumpDatabase(ctx, snapshotDBName, w, nil)
 }
 
-func (c *Client) RestoreSnapshotFromReader(ctx context.Context, snapshotDBName string, r io.Reader) error {
+func (c *Client) RestoreSnapshotFromReader(ctx context.Context, snapshotDBName string, r io.Reader) (err error) {
+	defer func(start time.Time) { c.logOp("restore database", start, err, "to", snapshotDBName) }(time.Now())
+
 	if err := c.CreateEmptyDatabase(ctx, snapshotDBName); err != nil {
 		return fmt.Errorf("failed to create database for restore: %w", err)
 	}
 
 	if err := c.RestoreDatabase(ctx, snapshotDBName, r); err != nil {
-		_ = c.DropDatabaseByName(ctx, snapshotDBName)
+		c.DiscardDatabase(ctx, snapshotDBName)
 		return fmt.Errorf("failed to restore database: %w", err)
 	}
 
@@ -172,6 +175,9 @@ func (c *Client) CreateEmptyDatabase(ctx context.Context, dbName string) error {
 
 	query := fmt.Sprintf("CREATE DATABASE %s", sanitizeIdentifier(dbName))
 	_, err = conn.Exec(ctx, query)
+	if isDuplicateDatabase(err) {
+		return fmt.Errorf("failed to create database: %w: %q", ErrDatabaseExists, dbName)
+	}
 	if err != nil {
 		return fmt.Errorf("failed to create database: %w", err)
 	}

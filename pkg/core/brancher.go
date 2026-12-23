@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/le-vlad/pgbranch/pkg/config"
 	"github.com/le-vlad/pgbranch/pkg/postgres"
@@ -24,6 +26,9 @@ var (
 	// ErrCurrentBranch is returned when deleting the checked out branch
 	// without forcing.
 	ErrCurrentBranch = errors.New("cannot delete the current branch")
+	// ErrProtectedBranch is returned when deleting a protected branch
+	// without forcing.
+	ErrProtectedBranch = errors.New("cannot delete a protected branch")
 )
 
 // BranchError reports a failed operation on a named branch. Test the cause
@@ -69,6 +74,14 @@ func currentBranchError(name string) error {
 		Name: name,
 		Err:  ErrCurrentBranch,
 		msg:  fmt.Sprintf("cannot delete the current branch '%s'", name),
+	}
+}
+
+func protectedBranchError(name string) error {
+	return &BranchError{
+		Name: name,
+		Err:  ErrProtectedBranch,
+		msg:  fmt.Sprintf("cannot delete the protected branch '%s'", name),
 	}
 }
 
@@ -179,6 +192,35 @@ func parseStrategy(s string) (postgres.Strategy, error) {
 // named branch's snapshots (saving that branch first if it is the current
 // branch, so the clone reflects its latest state).
 func (b *Brancher) CreateBranch(ctx context.Context, name, from string) error {
+	return b.createBranch(ctx, name, from, nil)
+}
+
+// DumpSource describes a pg_dump archive file to restore into one database's
+// snapshot when creating a branch.
+type DumpSource struct {
+	// Database is the configured database the dump is restored for.
+	Database string
+	// Path is the dump file (any format pg_restore accepts).
+	Path string
+	// Jobs is the number of parallel pg_restore jobs; values <= 1 restore
+	// serially. Only custom and directory format dumps support it.
+	Jobs int
+}
+
+// CreateBranchFromDump creates a new branch whose snapshot for
+// dump.Database is restored from the dump file. Every other configured
+// database is cloned as CreateBranch does: from the working databases if
+// from is empty, otherwise from the named branch's snapshots. The new branch
+// is protected, since it usually has no git branch and prune would otherwise
+// treat it as gone.
+func (b *Brancher) CreateBranchFromDump(ctx context.Context, name, from string, dump DumpSource) error {
+	if !slices.Contains(b.Config.DatabaseNames(), dump.Database) {
+		return fmt.Errorf("database '%s' is not configured", dump.Database)
+	}
+	return b.createBranch(ctx, name, from, &dump)
+}
+
+func (b *Brancher) createBranch(ctx context.Context, name, from string, dump *DumpSource) error {
 	if b.Metadata.BranchExists(name) {
 		return branchExists(name)
 	}
@@ -202,11 +244,23 @@ func (b *Brancher) CreateBranch(ctx context.Context, name, from string) error {
 
 	rollback := func() {
 		for _, snap := range created {
-			_ = b.Client.DropDatabaseByName(ctx, snap)
+			b.Client.DiscardDatabase(ctx, snap)
 		}
 	}
 
 	for _, db := range b.Config.Databases {
+		snap := b.Metadata.SnapshotName(db.Name, name)
+
+		if dump != nil && dump.Database == db.Name {
+			if err := b.Client.RestoreDumpFile(ctx, snap, dump.Path, dump.Jobs); err != nil {
+				rollback()
+				return fmt.Errorf("failed to restore dump for database '%s': %w", db.Name, err)
+			}
+			created = append(created, snap)
+			snapshots[db.Name] = snap
+			continue
+		}
+
 		src := db.Name
 		if sources != nil {
 			s, ok := sources[db.Name]
@@ -223,7 +277,6 @@ func (b *Brancher) CreateBranch(ctx context.Context, name, from string) error {
 			return err
 		}
 
-		snap := storage.SnapshotDBName(db.Name, name)
 		if err := b.Client.CloneDatabase(ctx, src, snap, strategy); err != nil {
 			rollback()
 			return fmt.Errorf("failed to create snapshot for database '%s': %w", db.Name, err)
@@ -236,6 +289,10 @@ func (b *Brancher) CreateBranch(ctx context.Context, name, from string) error {
 	parent := b.Metadata.CurrentBranch
 	branch := b.Metadata.AddBranch(name, parent, snapshots)
 	branch.Snapshot = snapshots[b.Config.PrimaryDatabase()]
+	branch.Protected = dump != nil
+	for db := range snapshots {
+		b.RecordSize(ctx, branch, db)
+	}
 
 	if err := b.Metadata.Save(); err != nil {
 		rollback()
@@ -337,6 +394,11 @@ func (b *Brancher) replaceAllDatabases(ctx context.Context, branchName string, s
 		prepared = append(prepared, p)
 	}
 
+	if err := ctx.Err(); err != nil {
+		abortAll()
+		return err
+	}
+
 	for i, db := range b.Config.Databases {
 		if err := prepared[i].Commit(ctx); err != nil {
 			for _, p := range prepared[i+1:] {
@@ -356,10 +418,10 @@ func (b *Brancher) replaceAllDatabases(ctx context.Context, branchName string, s
 }
 
 // DeleteBranch removes a branch and its associated snapshot databases.
-// Returns an error if trying to delete the current branch without force. If
-// dropping some snapshot databases fails, the others are still attempted,
-// the branch is still removed from metadata, and the errors are joined and
-// returned.
+// Returns an error if trying to delete the current branch or a protected
+// branch without force. If dropping some snapshot databases fails, the others
+// are still attempted, the errors are joined and returned, and the branch is
+// kept with the snapshots that remain, so the delete can be retried.
 func (b *Brancher) DeleteBranch(ctx context.Context, name string, force bool) error {
 	if name == b.Metadata.CurrentBranch && !force {
 		return currentBranchError(name)
@@ -369,23 +431,31 @@ func (b *Brancher) DeleteBranch(ctx context.Context, name string, force bool) er
 	if !ok {
 		return branchNotFound(name)
 	}
+	if branch.Protected && !force {
+		return protectedBranchError(name)
+	}
 
 	var errs []error
 	for db, snap := range branch.Snapshots {
-		if snap == "" {
-			continue
+		if snap != "" {
+			if err := b.Client.DropDatabaseByName(ctx, snap); err != nil {
+				errs = append(errs, fmt.Errorf("database '%s': %w", db, err))
+				continue
+			}
 		}
-		if err := b.Client.DropDatabaseByName(ctx, snap); err != nil {
-			errs = append(errs, fmt.Errorf("database '%s': %w", db, err))
-		}
+		delete(branch.Snapshots, db)
+		delete(branch.Sizes, db)
 	}
 
-	if err := b.Metadata.DeleteBranch(name); err != nil {
-		errs = append(errs, err)
-	}
-
-	if b.Metadata.CurrentBranch == name {
-		b.Metadata.CurrentBranch = ""
+	if len(errs) == 0 {
+		if err := b.Metadata.DeleteBranch(name); err != nil {
+			errs = append(errs, err)
+		}
+		if b.Metadata.CurrentBranch == name {
+			b.Metadata.CurrentBranch = ""
+		}
+	} else {
+		branch.Snapshot = branch.Snapshots[b.Config.PrimaryDatabase()]
 	}
 
 	if err := b.Metadata.Save(); err != nil {
@@ -449,7 +519,7 @@ func (b *Brancher) UpdateBranch(ctx context.Context, name string) error {
 	for _, db := range b.Config.Databases {
 		snap, ok := branch.Snapshots[db.Name]
 		if !ok || snap == "" {
-			snap = storage.SnapshotDBName(db.Name, name)
+			snap = b.Metadata.SnapshotName(db.Name, name)
 			branch.Snapshots[db.Name] = snap
 		}
 
@@ -461,6 +531,7 @@ func (b *Brancher) UpdateBranch(ctx context.Context, name string) error {
 		if err := b.Client.ReplaceDatabase(ctx, db.Name, snap, strategy); err != nil {
 			return fmt.Errorf("failed to update database '%s' for branch '%s': %w", db.Name, name, err)
 		}
+		b.RecordSize(ctx, branch, db.Name)
 	}
 
 	branch.Snapshot = branch.Snapshots[b.Config.PrimaryDatabase()]
@@ -520,7 +591,8 @@ func (b *Brancher) Sync(ctx context.Context, gitBranch string) error {
 }
 
 // GoneBranches returns the DB branches whose git branch no longer exists
-// locally, excluding the baseline branch and the current branch.
+// locally, excluding the baseline branch, the current branch and protected
+// branches.
 func (b *Brancher) GoneBranches(localGitBranches []string) []string {
 	existing := make(map[string]bool, len(localGitBranches))
 	for _, n := range localGitBranches {
@@ -531,7 +603,7 @@ func (b *Brancher) GoneBranches(localGitBranches []string) []string {
 
 	var gone []string
 	for _, info := range b.ListBranches() {
-		if info.Name == baseline || info.Name == b.Metadata.CurrentBranch {
+		if info.Name == baseline || info.IsCurrent || info.Branch.Protected {
 			continue
 		}
 		if !existing[info.Name] {
@@ -549,8 +621,8 @@ const DefaultStaleDays = 7
 
 // GetStaleBranches returns branches that haven't been accessed in the
 // specified number of days, sorted by staleness (oldest first). The current
-// branch and the baseline branch are never reported as stale, so `prune`
-// can never suggest deleting either of them.
+// branch, the baseline branch and protected branches are never reported as
+// stale, so `prune` can never suggest deleting any of them.
 func (b *Brancher) GetStaleBranches(staleDays int) []BranchInfo {
 	baseline := b.Config.BaselineBranchOrDefault()
 
@@ -576,14 +648,145 @@ func (b *Brancher) GetStaleBranches(staleDays int) []BranchInfo {
 }
 
 // PruneBranches deletes multiple branches by name, returning the list of
-// successfully deleted branches and any errors encountered.
+// successfully deleted branches and any errors encountered. The current
+// branch and protected branches are not deleted but reported as errors.
 func (b *Brancher) PruneBranches(ctx context.Context, names []string) (deleted []string, errs []error) {
 	for _, name := range names {
-		if err := b.DeleteBranch(ctx, name, true); err != nil {
+		if err := b.DeleteBranch(ctx, name, false); err != nil {
 			errs = append(errs, fmt.Errorf("failed to delete '%s': %w", name, err))
 		} else {
 			deleted = append(deleted, name)
 		}
 	}
 	return deleted, errs
+}
+
+// SetProtected marks a branch as protected, or removes the protection.
+func (b *Brancher) SetProtected(name string, protected bool) error {
+	branch, ok := b.Metadata.GetBranch(name)
+	if !ok {
+		return branchNotFound(name)
+	}
+	branch.Protected = protected
+	return b.Metadata.Save()
+}
+
+// RecordSize measures branch's snapshot of db and stores the size on branch.
+// If it cannot be measured the size is left unknown. The caller saves the
+// metadata.
+func (b *Brancher) RecordSize(ctx context.Context, branch *storage.Branch, db string) {
+	delete(branch.Sizes, db)
+	size, err := b.Client.Size(ctx, branch.Snapshots[db])
+	if err != nil {
+		return
+	}
+	if branch.Sizes == nil {
+		branch.Sizes = make(map[string]int64, len(branch.Snapshots))
+	}
+	branch.Sizes[db] = size
+}
+
+const sizeWorkers = 8
+
+// MeasureSizes measures every snapshot whose size is not recorded yet and
+// returns the sizes by snapshot database name. It does not change metadata;
+// pass the result to SetSizes. If some snapshots cannot be measured, the
+// others are still returned along with the joined errors.
+func (b *Brancher) MeasureSizes(ctx context.Context) (map[string]int64, error) {
+	var (
+		mu    sync.Mutex
+		wg    sync.WaitGroup
+		errs  []error
+		sizes = make(map[string]int64)
+		slots = make(chan struct{}, sizeWorkers)
+	)
+
+	for _, branch := range b.Metadata.Branches {
+		for db, snap := range branch.Snapshots {
+			if _, ok := branch.Sizes[db]; ok {
+				continue
+			}
+			wg.Go(func() {
+				slots <- struct{}{}
+				defer func() { <-slots }()
+
+				size, err := b.Client.Size(ctx, snap)
+
+				mu.Lock()
+				defer mu.Unlock()
+				if err != nil {
+					errs = append(errs, fmt.Errorf("%s: %w", snap, err))
+					return
+				}
+				sizes[snap] = size
+			})
+		}
+	}
+
+	wg.Wait()
+	return sizes, errors.Join(errs...)
+}
+
+// SetSizes records sizes, keyed by snapshot database name, for the snapshots
+// that have none recorded yet.
+func (b *Brancher) SetSizes(sizes map[string]int64) error {
+	for _, branch := range b.Metadata.Branches {
+		for db, snap := range branch.Snapshots {
+			size, measured := sizes[snap]
+			if _, known := branch.Sizes[db]; known || !measured {
+				continue
+			}
+			if branch.Sizes == nil {
+				branch.Sizes = make(map[string]int64, len(branch.Snapshots))
+			}
+			branch.Sizes[db] = size
+		}
+	}
+	return b.Metadata.Save()
+}
+
+// OrphanDatabases returns the databases on the server that look like
+// snapshots or temporary clones of this workspace's databases but belong to
+// no branch, e.g. because an operation was killed. Another workspace managing
+// a database of the same name on the same server looks identical, so confirm
+// with the user before dropping any of them.
+func (b *Brancher) OrphanDatabases(ctx context.Context) ([]string, error) {
+	names, err := b.Client.DatabaseNames(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	known := make(map[string]bool)
+	for _, db := range b.Config.Databases {
+		known[db.Name] = true
+	}
+	for _, branch := range b.Metadata.Branches {
+		for _, snap := range branch.Snapshots {
+			known[snap] = true
+		}
+	}
+
+	isSnapshot := func(name string) bool {
+		return slices.ContainsFunc(b.Config.Databases, func(db config.DatabaseConfig) bool {
+			return strings.HasPrefix(name, storage.SnapshotDBName(db.Name, ""))
+		})
+	}
+
+	scratch := make(map[string]bool)
+	for name := range known {
+		scratch[postgres.ScratchDBName(name)] = true
+	}
+	for _, name := range names {
+		if isSnapshot(name) {
+			scratch[postgres.ScratchDBName(name)] = true
+		}
+	}
+
+	var orphans []string
+	for _, name := range names {
+		if !known[name] && (isSnapshot(name) || scratch[name]) {
+			orphans = append(orphans, name)
+		}
+	}
+	return orphans, nil
 }

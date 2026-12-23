@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const maxDBNameLen = 63
+
 // SanitizeBranch normalizes a git branch name for use in a database name:
 // it lowercases the input, replaces every rune outside [a-z0-9_] with an
 // underscore (a multi-byte rune counts as a single replacement), and
@@ -50,14 +52,17 @@ func SnapshotDBName(originalDB, branchName string) string {
 	sanitized := SanitizeBranch(branchName)
 	name := fmt.Sprintf("%s_pgbranch_%s", originalDB, sanitized)
 
-	const maxLen = 63
-	if len(name) <= maxLen {
+	if len(name) <= maxDBNameLen {
 		return name
 	}
+	return hashedSnapshotDBName(originalDB, branchName)
+}
 
+func hashedSnapshotDBName(originalDB, branchName string) string {
+	name := fmt.Sprintf("%s_pgbranch_%s", originalDB, SanitizeBranch(branchName))
 	sum := sha1.Sum([]byte(branchName)) //nolint:gosec // non-cryptographic use
 	hash := hex.EncodeToString(sum[:])[:6]
 	suffix := "_" + hash
 
-	return name[:maxLen-len(suffix)] + suffix
+	return name[:min(len(name), maxDBNameLen-len(suffix))] + suffix
 }

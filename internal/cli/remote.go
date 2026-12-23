@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"sort"
 
@@ -260,7 +259,7 @@ func newRemoteLsRemoteCmd() *cobra.Command {
 				return fmt.Errorf("failed to create remote: %w", err)
 			}
 
-			branches, err := r.List(context.Background())
+			branches, err := r.List(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("failed to list remote branches: %w", err)
 			}
@@ -361,7 +360,7 @@ func newRemoteDeleteBranchCmd() *cobra.Command {
 				return fmt.Errorf("failed to create remote: %w", err)
 			}
 
-			ctx := context.Background()
+			ctx := cmd.Context()
 
 			if err := r.Delete(ctx, branchName); err != nil {
 				return fmt.Errorf("failed to delete from remote: %w", err)

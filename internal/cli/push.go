@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -46,6 +45,9 @@ Examples:
 				return err
 			}
 
+			startLog(brancher.Config.Root, commandLine(cmd, args))
+			brancher.Client.Logger = logger
+
 			branch, ok := brancher.Metadata.GetBranch(branchName)
 			if !ok {
 				return fmt.Errorf("branch '%s' does not exist locally", branchName)
@@ -61,7 +63,7 @@ Examples:
 				return fmt.Errorf("failed to create remote: %w", err)
 			}
 
-			ctx := context.Background()
+			ctx := cmd.Context()
 
 			exists, err := r.Exists(ctx, branchName)
 			if err != nil {

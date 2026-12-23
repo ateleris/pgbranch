@@ -1,9 +1,8 @@
 package cli
 
 import (
-	"bufio"
+	"context"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/fatih/color"
@@ -27,6 +26,9 @@ var pruneCmd = &cobra.Command{
 
 By default, shows an interactive list of stale branches where you can
 deselect branches you want to keep.
+
+The baseline branch, the current branch and protected branches (see
+'pgbranch protect') are never pruned.
 
 Use --force (-y) to skip interactive mode and prune all stale branches.
 Use --days (-d) to customize the stale threshold (default: 7 days).
@@ -94,6 +96,11 @@ func runPrune(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Println()
 
+	if pruneDryRun {
+		fmt.Println("Dry run: nothing was deleted.")
+		return nil
+	}
+
 	var toPrune []string
 
 	if pruneForce {
@@ -101,7 +108,7 @@ func runPrune(cmd *cobra.Command, args []string) error {
 			toPrune = append(toPrune, info.Name)
 		}
 	} else {
-		toPrune, err = interactiveSelect(staleBranches)
+		toPrune, err = interactiveSelect(cmd.Context(), staleBranches)
 		if err != nil {
 			return err
 		}
@@ -116,23 +123,17 @@ func runPrune(cmd *cobra.Command, args []string) error {
 		red := color.New(color.FgRed, color.Bold).SprintFunc()
 		fmt.Printf("\n%s This will permanently delete %d branch(es) and their database snapshots.\n",
 			red("!"), len(toPrune))
-		fmt.Print("Continue? [y/N]: ")
-
-		reader := bufio.NewReader(os.Stdin)
-		response, _ := reader.ReadString('\n')
-		response = strings.TrimSpace(strings.ToLower(response))
-
-		if response != "y" && response != "yes" {
+		if !confirm(cmd.Context(), "Continue?") {
 			fmt.Println("Aborted.")
 			return nil
 		}
 	}
 
-	l, err := acquireLock()
+	brancher, release, err := openLocked(cmd, nil)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = l.Release() }()
+	defer release()
 
 	fmt.Println()
 	deleted, errors := brancher.PruneBranches(cmd.Context(), toPrune)
@@ -195,23 +196,17 @@ func runPruneGone(cmd *cobra.Command, brancher *core.Brancher) error {
 		red := color.New(color.FgRed, color.Bold).SprintFunc()
 		fmt.Printf("%s This will permanently delete %d branch(es) and their database snapshots.\n",
 			red("!"), len(gone))
-		fmt.Print("Continue? [y/N]: ")
-
-		reader := bufio.NewReader(os.Stdin)
-		response, _ := reader.ReadString('\n')
-		response = strings.TrimSpace(strings.ToLower(response))
-
-		if response != "y" && response != "yes" {
+		if !confirm(cmd.Context(), "Continue?") {
 			fmt.Println("Aborted.")
 			return nil
 		}
 	}
 
-	l, err := acquireLock()
+	brancher, release, err := openLocked(cmd, nil)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = l.Release() }()
+	defer release()
 
 	deleted, errs := brancher.PruneBranches(cmd.Context(), gone)
 
@@ -232,7 +227,7 @@ func runPruneGone(cmd *cobra.Command, brancher *core.Brancher) error {
 	return nil
 }
 
-func interactiveSelect(branches []core.BranchInfo) ([]string, error) {
+func interactiveSelect(ctx context.Context, branches []core.BranchInfo) ([]string, error) {
 	if len(branches) == 0 {
 		return nil, nil
 	}
@@ -244,13 +239,10 @@ func interactiveSelect(branches []core.BranchInfo) ([]string, error) {
 	fmt.Printf("  %s\n", dim("Example: 1,3 (keeps branches 1 and 3, prunes the rest)"))
 	fmt.Print("> ")
 
-	reader := bufio.NewReader(os.Stdin)
-	input, err := reader.ReadString('\n')
+	input, err := readLine(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read input: %w", err)
 	}
-
-	input = strings.TrimSpace(input)
 
 	if input == "" {
 		result := make([]string, len(branches))

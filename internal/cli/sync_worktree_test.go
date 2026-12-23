@@ -16,6 +16,7 @@ import (
 // not the .pgbranch workspace directory.
 func chdir(t *testing.T, dir string) {
 	t.Helper()
+	t.Cleanup(func() { finishLog(nil) })
 	orig, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

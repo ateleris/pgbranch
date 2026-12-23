@@ -95,6 +95,8 @@ func runInit(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	startLog(dir, cmd.CommandPath())
+
 	green := color.New(color.FgGreen).SprintFunc()
 	names := make([]string, len(databases))
 	for i, db := range databases {
@@ -119,6 +121,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 
 	brancher, err := core.Open(dir)
 	if err == nil {
+		brancher.Client.Logger = logger
 		gitBranch := ""
 		if repo, gerr := gitx.Open(dir); gerr == nil {
 			if cb, cerr := repo.CurrentBranch(); cerr == nil {

@@ -51,6 +51,7 @@ func runSync(cmd *cobra.Command, args []string) error {
 		}
 		if err := doSync(cmd.Context(), prev, next, flag, true); err != nil {
 			fmt.Fprintf(os.Stderr, "pgbranch: %v\n", err)
+			finishLog(err)
 		}
 		return nil
 	}
@@ -159,11 +160,18 @@ func doSync(ctx context.Context, prevHEAD, newHEAD, flag string, hookMode bool) 
 		return nil
 	}
 
+	action := "pgbranch sync"
+	if hookMode {
+		action += " --hook"
+	}
+	startLog(dir, fmt.Sprintf("%s (git branch %s)", action, gitBranch))
+
 	l, err := lock.Acquire(config.RootDir(dir))
 	if err != nil {
 		if errors.Is(err, lock.ErrLocked) {
 			if hookMode {
 				// Never fail the git operation over this; just skip.
+				finishLog(err)
 				fmt.Fprintln(os.Stderr, "pgbranch: another pgbranch operation is in progress, skipping sync")
 				return nil
 			}
@@ -172,6 +180,14 @@ func doSync(ctx context.Context, prevHEAD, newHEAD, flag string, hookMode bool) 
 		return err
 	}
 	defer func() { _ = l.Release() }()
+
+	// Reload: another process may have changed the metadata before the lock
+	// was acquired.
+	brancher, err = core.Open(dir)
+	if err != nil {
+		return notInitializedHint(err)
+	}
+	brancher.Client.Logger = logger
 
 	existed := brancher.Metadata.BranchExists(gitBranch)
 

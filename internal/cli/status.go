@@ -55,6 +55,8 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	fmt.Printf("Log file:   %s\n", logPath(brancher.Config.Root))
+
 	fmt.Println()
 	fmt.Println("Databases:")
 

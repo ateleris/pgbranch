@@ -59,16 +59,11 @@ func init() {
 }
 
 func runCheckout(cmd *cobra.Command, args []string) error {
-	brancher, err := openBrancher()
+	brancher, release, err := openLocked(cmd, args)
 	if err != nil {
 		return err
 	}
-
-	l, err := acquireLock()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = l.Release() }()
+	defer release()
 
 	name := args[0]
 

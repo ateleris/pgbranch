@@ -2,23 +2,25 @@
 
 package lock
 
-import "os"
+import (
+	"errors"
+	"syscall"
+)
 
-// processAlive reports whether pid identifies a running process.
-// os.FindProcess on Windows actually opens a handle to the process, so a
-// success/failure result is meaningful (unlike on Unix, where FindProcess
-// always succeeds and the real check is the signal below it).
+// processAlive reports whether pid identifies a running process. Opening the
+// process is not enough: that also succeeds for an exited process as long as
+// anything still holds a handle to it. A process handle is signaled once the
+// process has exited, so a wait that times out means it is still running.
 func processAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	proc, err := os.FindProcess(pid)
+	handle, err := syscall.OpenProcess(syscall.SYNCHRONIZE, false, uint32(pid))
 	if err != nil {
-		return false
+		return errors.Is(err, syscall.ERROR_ACCESS_DENIED)
 	}
-	// os.Process has no portable liveness check on Windows beyond Wait,
-	// which only works on child processes; Release just frees the handle
-	// pgbranch itself opened, it doesn't affect the other process.
-	_ = proc.Release()
-	return true
+	defer func() { _ = syscall.CloseHandle(handle) }()
+
+	event, err := syscall.WaitForSingleObject(handle, 0)
+	return err != nil || event == syscall.WAIT_TIMEOUT
 }
